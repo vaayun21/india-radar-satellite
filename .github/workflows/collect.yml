@@ -1,0 +1,23 @@
+name: collect
+on:
+  schedule:
+    - cron: '6,21,36,51 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: collect
+  cancel-in-progress: false
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: node --test
+      - run: node collect.mjs
+      # Scheduled jobs of a quiet repository are switched off after 60 days; this keeps it on.
+      - run: gh workflow enable collect.yml || true
