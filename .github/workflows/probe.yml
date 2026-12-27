@@ -1,0 +1,12 @@
+name: probe
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          for u in https://mausam.imd.gov.in/Radar/caz_goa.gif https://mausam.imd.gov.in/Satellite/3Dasiasec_ir1.jpg https://rsmcnewdelhi.imd.gov.in/images/satelliteImage/3Dasiasec_ir1.jpg "https://view.eumetsat.int/geoserver/wms?service=WMS&request=GetCapabilities&version=1.3.0"; do
+            curl -s -o f -m 90 -w "%{http_code} %{size_download} B %{time_total}s $u\n" "$u" || echo "failed $u"; head -c 6 f | xxd | head -1; done
