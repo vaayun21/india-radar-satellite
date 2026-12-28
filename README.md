@@ -40,6 +40,7 @@ must therefore fetch through its own server; apps and scripts can fetch directly
 | Field | Meaning |
 |---|---|
 | `updatedAtMs` | When the index was made, UTC milliseconds |
+| `quiet.<key>` | Only there when a product has had no new picture for three hours: time of its newest one, or `null` |
 | `products.<key>.title`, `credit` | Name, and the source you must credit |
 | `products.<key>.projection`, `box` | How to place the picture |
 | `frames[].timeMs` | Time of the frame, UTC milliseconds |

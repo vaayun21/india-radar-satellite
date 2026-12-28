@@ -21,3 +21,4 @@ jobs:
       - run: node collect.mjs
       # Scheduled jobs of a quiet repository are switched off after 60 days; this keeps it on.
       - run: gh workflow enable collect.yml || true
+        if: ${{ always() }}

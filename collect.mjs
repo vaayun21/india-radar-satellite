@@ -11,6 +11,7 @@ const HOUR = 3_600_000
 const KEEP_MS = 24 * HOUR
 const SLOT_MS = 15 * 60_000
 const MAX_SLOTS_PER_RUN = 12
+const QUIET_MS = 3 * HOUR
 const DRY = process.argv.includes('--dry-run')
 const REPO = process.env.GITHUB_REPOSITORY ?? ''
 const OUT = 'out'
@@ -68,6 +69,21 @@ export function newestTime(xml, layer) {
   const texts = [dim[1].match(/default=["']([^"']+)["']/i)?.[1], ...dim[2].split(/[,/]/)]
   const times = texts.map(t => Date.parse((t ?? '').trim())).filter(t => t > 0)
   return times.length ? Math.max(...times) : null
+}
+
+/**
+ * Products whose newest picture is more than three hours old: { quiet: {key: time of the newest picture}, fresh }.
+ * `fresh` holds only those the index before did not name yet, so one outage turns one run red, not one every
+ * 15 minutes. A product with no picture left keeps the last time that was known; null when there never was one.
+ */
+export function quietProducts(index, before, nowMs) {
+  const known = before?.quiet ?? {}
+  const quiet = {}
+  for (const [key, p] of Object.entries(index.products)) {
+    const newest = p.frames.length ? Math.max(...p.frames.map(f => f.timeMs)) : known[key] ?? null
+    if (newest === null || nowMs - newest > QUIET_MS) quiet[key] = newest
+  }
+  return { quiet, fresh: Object.keys(quiet).filter(k => !(k in known) || known[k] !== quiet[k]) }
 }
 
 function pictureUrl(layer, ms) {
@@ -178,11 +194,18 @@ function readIndex() {
 if (process.argv[1]?.endsWith('collect.mjs')) {
   mkdirSync(OUT, { recursive: true })
   const nowMs = Date.now()
-  const { index, added, problems } = await collect(readIndex(), nowMs)
+  const before = readIndex()
+  const { index, added, problems } = await collect(before, nowMs)
+  const { quiet, fresh } = quietProducts(index, before, nowMs)
+  if (Object.keys(quiet).length) index.quiet = quiet
   for (const f of added) console.log('new', f.asset, f.bytes)
   for (const p of problems) console.log('problem', p)
   if (DRY) writeFileSync(`${OUT}/index.json`, JSON.stringify(index, null, 1))
   else publish(index, added, nowMs)
   console.log(Object.entries(index.products).map(([k, p]) => `${k} ${p.frames.length}`).join(', '))
-  if (Object.values(index.products).every(p => p.frames.length === 0)) process.exit(1)
+  for (const [k, ms] of Object.entries(quiet)) {
+    console.log(`::warning::No new ${k} picture for more than three hours. Newest: ${ms === null ? 'none' : new Date(ms).toISOString()}`)
+  }
+  // Red once for each outage, after everything that did arrive is published.
+  if (fresh.length || Object.values(index.products).every(p => p.frames.length === 0)) process.exit(1)
 }

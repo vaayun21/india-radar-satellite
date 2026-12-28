@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { dayTag, isWholePicture, missingSlots, newestTime } from './collect.mjs'
+import { dayTag, isWholePicture, missingSlots, newestTime, quietProducts } from './collect.mjs'
 
 test('a cut-off picture is refused', () => {
   const jpg = Buffer.alloc(2000); jpg[0] = 0xff; jpg[1] = 0xd8
@@ -23,3 +23,28 @@ test('the newest time is read from the right layer', () => {
   assert.equal(newestTime(xml, 'c'), null)
 })
 test('pictures are filed by UTC day', () => assert.equal(dayTag(Date.UTC(2026, 11, 27, 23, 59)), 'pictures-20261227'))
+
+const H = 3_600_000
+const at = Date.UTC(2026, 11, 28, 12)
+const index = (ages, quiet) => ({
+  products: Object.fromEntries(Object.entries(ages).map(([k, h]) => [k, { title: k, frames: h === null ? [] : [{ timeMs: at - 20 * H }, { timeMs: at - h * H }] }])),
+  ...(quiet ? { quiet } : {}),
+})
+test('a product without a new picture for three hours is named, the others are not', () => {
+  const r = quietProducts(index({ vis: 0.5, rain: 3.2, ir1: 3 }), {}, at)
+  assert.deepEqual(r.quiet, { rain: at - 3.2 * H })
+  assert.deepEqual(r.fresh, ['rain'])
+})
+test('one outage turns one run red: the next run knows it already', () => {
+  const now = index({ vis: 0.5, rain: 3.5 })
+  assert.deepEqual(quietProducts(now, index({}, { rain: at - 3.5 * H }), at).fresh, [])
+  assert.deepEqual(quietProducts(now, index({}, { rain: at - 3.5 * H }), at).quiet, { rain: at - 3.5 * H })
+})
+test('a source that came back and stopped again counts as a new outage', () => {
+  assert.deepEqual(quietProducts(index({ rain: 3.5 }), index({}, { rain: at - 30 * H }), at).fresh, ['rain'])
+})
+test('a product with no picture left stays known, also when it never had one', () => {
+  assert.deepEqual(quietProducts(index({ rain: null }), index({}, { rain: at - 25 * H }), at), { quiet: { rain: at - 25 * H }, fresh: [] })
+  assert.deepEqual(quietProducts(index({ rain: null }), {}, at), { quiet: { rain: null }, fresh: ['rain'] })
+  assert.deepEqual(quietProducts(index({ rain: null }), index({}, { rain: null }), at).fresh, [])
+})
