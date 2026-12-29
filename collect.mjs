@@ -4,14 +4,17 @@
 //   node collect.mjs            collect and publish (needs GITHUB_REPOSITORY and GH_TOKEN)
 //   node collect.mjs --dry-run  collect into ./out only
 import { createHash } from 'node:crypto'
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { execFile, execFileSync } from 'node:child_process'
+import { promisify } from 'node:util'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 
 const HOUR = 3_600_000
 const KEEP_MS = 24 * HOUR
 const SLOT_MS = 15 * 60_000
 const MAX_SLOTS_PER_RUN = 12
 const QUIET_MS = 3 * HOUR
+const SMALL_EDGE = 1000
+const MAX_SMALL_PER_RUN = 80
 const DRY = process.argv.includes('--dry-run')
 const REPO = process.env.GITHUB_REPOSITORY ?? ''
 const OUT = 'out'
@@ -110,6 +113,37 @@ function addFrame(frames, key, ms, bytes, ext, extra) {
   return frame
 }
 
+/** The small version of a picture is for playing a day as an animation; it covers exactly the same area. */
+export const smallAsset = asset => asset.replace(/\.(jpg|png)$/, '-small.webp')
+
+/** Makes the small versions that are missing, newest first. Returns [frame, small] pairs; the frame is not changed. */
+async function makeSmall(index, problems) {
+  const todo = Object.values(index.products).flatMap(p => p.frames).filter(f => !f.small)
+    .sort((a, b) => b.timeMs - a.timeMs).slice(0, MAX_SMALL_PER_RUN)
+  const made = []
+  const one = async () => {
+    for (let f = todo.shift(); f; f = todo.shift()) {
+      const asset = smallAsset(f.asset)
+      try {
+        const from = `${OUT}/${f.asset}`, to = `${OUT}/${asset}`
+        if (!existsSync(from)) {
+          const { bytes } = await get(f.url)
+          if (sha256(bytes) !== f.sha256) throw new Error('stored picture differs')
+          writeFileSync(from, bytes)
+        }
+        await promisify(execFile)('convert', [from, '-resize', `${SMALL_EDGE}x${SMALL_EDGE}>`, '-strip', '-quality', '78', to])
+        const bytes = readFileSync(to)
+        if (statSync(to).size < 500) throw new Error('small picture is empty')
+        made.push([f, { asset, bytes: bytes.length, sha256: sha256(bytes), url: `https://github.com/${REPO}/releases/download/${f.tag}/${asset}` }])
+      } catch (e) {
+        problems.push(`small ${f.asset}: ${e.message.split('\n')[0]}`)
+      }
+    }
+  }
+  await Promise.all([one(), one(), one(), one()])
+  return made
+}
+
 async function collect(index, nowMs) {
   const added = []
   const problems = []
@@ -164,7 +198,7 @@ const gh = (...a) => execFileSync('gh', [...a, '-R', REPO], { encoding: 'utf8', 
 const ghOk = (...a) => { try { gh(...a); return true } catch { return false } }
 
 /** Pictures first, index last, so the index never names a file that is not there. */
-function publish(index, added, nowMs) {
+function publish(index, added, small, nowMs) {
   const byTag = Map.groupBy(added, f => f.tag)
   for (const [tag, frames] of byTag) {
     if (!ghOk('release', 'view', tag)) {
@@ -172,6 +206,11 @@ function publish(index, added, nowMs) {
         '--notes', 'Satellite pictures of one day, UTC. Kept for about two days. Sources: India Meteorological Department; EUMETSAT.')
     }
     gh('release', 'upload', tag, '--clobber', ...frames.map(f => `${OUT}/${f.asset}`))
+  }
+  // A small version that could not be stored is left out of the index and made again next time.
+  for (const [tag, pairs] of Map.groupBy(small, ([f]) => f.tag)) {
+    if (ghOk('release', 'upload', tag, '--clobber', ...pairs.map(([, s]) => `${OUT}/${s.asset}`))) for (const [f, s] of pairs) f.small = s
+    else console.log('problem', `small pictures of ${tag} not stored`)
   }
   writeFileSync(`${OUT}/index.json`, JSON.stringify(index))
   if (!ghOk('release', 'view', 'latest')) gh('release', 'create', 'latest', '--title', 'Index of the newest pictures', '--notes', 'index.json lists every picture of the last 24 hours.')
@@ -198,10 +237,12 @@ if (process.argv[1]?.endsWith('collect.mjs')) {
   const { index, added, problems } = await collect(before, nowMs)
   const { quiet, fresh } = quietProducts(index, before, nowMs)
   if (Object.keys(quiet).length) index.quiet = quiet
+  const small = await makeSmall(index, problems)
   for (const f of added) console.log('new', f.asset, f.bytes)
+  console.log('small versions made', small.length, 'bytes', small.reduce((n, [, s]) => n + s.bytes, 0))
   for (const p of problems) console.log('problem', p)
   if (DRY) writeFileSync(`${OUT}/index.json`, JSON.stringify(index, null, 1))
-  else publish(index, added, nowMs)
+  else publish(index, added, small, nowMs)
   console.log(Object.entries(index.products).map(([k, p]) => `${k} ${p.frames.length}`).join(', '))
   for (const [k, ms] of Object.entries(quiet)) {
     console.log(`::warning::No new ${k} picture for more than three hours. Newest: ${ms === null ? 'none' : new Date(ms).toISOString()}`)

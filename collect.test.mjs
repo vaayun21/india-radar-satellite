@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { dayTag, isWholePicture, missingSlots, newestTime, quietProducts } from './collect.mjs'
+import { dayTag, isWholePicture, missingSlots, newestTime, quietProducts, smallAsset } from './collect.mjs'
 
 test('a cut-off picture is refused', () => {
   const jpg = Buffer.alloc(2000); jpg[0] = 0xff; jpg[1] = 0xd8
@@ -47,4 +47,8 @@ test('a product with no picture left stays known, also when it never had one', (
   assert.deepEqual(quietProducts(index({ rain: null }), index({}, { rain: at - 25 * H }), at), { quiet: { rain: at - 25 * H }, fresh: [] })
   assert.deepEqual(quietProducts(index({ rain: null }), {}, at), { quiet: { rain: null }, fresh: ['rain'] })
   assert.deepEqual(quietProducts(index({ rain: null }), index({}, { rain: null }), at).fresh, [])
+})
+test('the small version is named after its picture', () => {
+  assert.equal(smallAsset('vis-20261228T1935Z.jpg'), 'vis-20261228T1935Z-small.webp')
+  assert.equal(smallAsset('rain-20261228T1930Z.png'), 'rain-20261228T1930Z-small.webp')
 })

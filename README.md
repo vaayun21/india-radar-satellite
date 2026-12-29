@@ -46,6 +46,7 @@ must therefore fetch through its own server; apps and scripts can fetch directly
 | `frames[].timeMs` | Time of the frame, UTC milliseconds |
 | `frames[].timeIs` | `scan time`, or `publisher file time` |
 | `frames[].url`, `bytes`, `sha256` | Where it is, and how to check it |
+| `frames[].small` | A small version (at most 1000 pixels, WebP) of the same picture, for playing a day as an animation. It has its own `url`, `bytes` and `sha256`, and covers exactly the same area. Absent when it could not be made yet |
 
 ### Read this about times
 
