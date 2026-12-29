@@ -13,6 +13,7 @@ const KEEP_MS = 24 * HOUR
 const SLOT_MS = 15 * 60_000
 const MAX_SLOTS_PER_RUN = 12
 const QUIET_MS = 3 * HOUR
+const KEEP_AT_LEAST = 60
 const SMALL_EDGE = 1000
 const MAX_SMALL_PER_RUN = 80
 const DRY = process.argv.includes('--dry-run')
@@ -33,6 +34,12 @@ export const PRODUCTS = {
   ctbt: { title: 'Cloud top temperature', kind: 'imd', file: '3Dasiasec_ctbt.jpg' },
   convection: { title: 'Convection', kind: 'eumetsat', layer: 'msg_iodc:rgb_convection' },
   rain: { title: 'Rain rate', kind: 'eumetsat', layer: 'msg_iodc:h63' },
+}
+
+/** The last 24 hours, and never fewer than the newest 60 pictures of a product. */
+export function framesToKeep(frames, nowMs) {
+  const newest = [...frames].sort((a, b) => b.timeMs - a.timeMs)
+  return newest.filter((f, i) => i < KEEP_AT_LEAST || f.timeMs > nowMs - KEEP_MS).reverse()
 }
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -150,7 +157,7 @@ async function collect(index, nowMs) {
   let caps = null
   const jobs = Object.entries(PRODUCTS).map(async ([key, p]) => {
     const old = index.products?.[key]?.frames ?? []
-    const frames = old.filter(f => f.timeMs > nowMs - KEEP_MS)
+    const frames = framesToKeep(old, nowMs)
     try {
       if (p.kind === 'imd') {
         const { bytes, modifiedMs } = await get(`${IMD_DIR}/${p.file}`)
@@ -215,7 +222,8 @@ function publish(index, added, small, nowMs) {
   writeFileSync(`${OUT}/index.json`, JSON.stringify(index))
   if (!ghOk('release', 'view', 'latest')) gh('release', 'create', 'latest', '--title', 'Index of the newest pictures', '--notes', 'index.json lists every picture of the last 24 hours.')
   gh('release', 'upload', 'latest', '--clobber', `${OUT}/index.json`)
-  const oldest = dayTag(nowMs - KEEP_MS)
+  // A day is deleted only when the index names none of its pictures any more.
+  const oldest = dayTag(Math.min(nowMs - KEEP_MS, ...Object.values(index.products).flatMap(p => p.frames.map(f => f.timeMs))))
   const tags = JSON.parse(gh('release', 'list', '--limit', '50', '--json', 'tagName')).map(r => r.tagName)
   for (const t of tags) if (/^pictures-\d{8}$/.test(t) && t < oldest) gh('release', 'delete', t, '--cleanup-tag', '--yes')
 }

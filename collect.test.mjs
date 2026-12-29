@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { dayTag, isWholePicture, missingSlots, newestTime, quietProducts, smallAsset } from './collect.mjs'
+import { dayTag, isWholePicture, missingSlots, newestTime, quietProducts, smallAsset, framesToKeep } from './collect.mjs'
 
 test('a cut-off picture is refused', () => {
   const jpg = Buffer.alloc(2000); jpg[0] = 0xff; jpg[1] = 0xd8
@@ -51,4 +51,11 @@ test('a product with no picture left stays known, also when it never had one', (
 test('the small version is named after its picture', () => {
   assert.equal(smallAsset('vis-20261228T1935Z.jpg'), 'vis-20261228T1935Z-small.webp')
   assert.equal(smallAsset('rain-20261228T1930Z.png'), 'rain-20261228T1930Z-small.webp')
+})
+test('at least 60 pictures stay, also when they are older than a day', () => {
+  const now = Date.UTC(2026, 11, 30), many = Array.from({ length: 80 }, (_, i) => ({ timeMs: now - i * 1_800_000 }))
+  const kept = framesToKeep(many, now)
+  assert.equal(kept.length, 60)
+  assert.equal(kept.at(-1).timeMs, now)
+  assert.equal(framesToKeep(Array.from({ length: 200 }, (_, i) => ({ timeMs: now - i * 900_000 })), now).length, 96)
 })
