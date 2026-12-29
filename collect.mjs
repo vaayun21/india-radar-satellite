@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto'
 import { execFile, execFileSync } from 'node:child_process'
 import { promisify } from 'node:util'
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { printedTimeMs } from './printed-time.mjs'
 
 const HOUR = 3_600_000
 const KEEP_MS = 24 * HOUR
@@ -16,6 +17,7 @@ const QUIET_MS = 3 * HOUR
 const KEEP_AT_LEAST = 60
 const SMALL_EDGE = 1000
 const MAX_SMALL_PER_RUN = 80
+const MAX_READ_PER_RUN = 90
 const DRY = process.argv.includes('--dry-run')
 const REPO = process.env.GITHUB_REPOSITORY ?? ''
 const OUT = 'out'
@@ -132,12 +134,7 @@ async function makeSmall(index, problems) {
     for (let f = todo.shift(); f; f = todo.shift()) {
       const asset = smallAsset(f.asset)
       try {
-        const from = `${OUT}/${f.asset}`, to = `${OUT}/${asset}`
-        if (!existsSync(from)) {
-          const { bytes } = await get(f.url)
-          if (sha256(bytes) !== f.sha256) throw new Error('stored picture differs')
-          writeFileSync(from, bytes)
-        }
+        const from = await fullPicture(f), to = `${OUT}/${asset}`
         await promisify(execFile)('convert', [from, '-resize', `${SMALL_EDGE}x${SMALL_EDGE}>`, '-strip', '-quality', '78', to])
         const bytes = readFileSync(to)
         if (statSync(to).size < 500) throw new Error('small picture is empty')
@@ -149,6 +146,41 @@ async function makeSmall(index, problems) {
   }
   await Promise.all([one(), one(), one(), one()])
   return made
+}
+
+/** The full picture on this computer: just collected, or fetched again and checked. */
+async function fullPicture(f) {
+  const from = `${OUT}/${f.asset}`
+  if (!existsSync(from)) {
+    const { bytes } = await get(f.url)
+    if (sha256(bytes) !== f.sha256) throw new Error('stored picture differs')
+    writeFileSync(from, bytes)
+  }
+  return from
+}
+
+/** A printed time that can belong to a picture: before its file time, by less than three hours. */
+export const plausibleScan = (scanMs, fileMs) => scanMs !== null && scanMs <= fileMs && fileMs - scanMs < 3 * HOUR ? scanMs : null
+
+/** Reads the printed scan time of pictures that have only a file time, newest first. null: the print is not clear. */
+async function readScanTimes(index, problems, nowMs) {
+  const todo = Object.entries(index.products).filter(([key]) => PRODUCTS[key]?.kind === 'imd')
+    .flatMap(([key, p]) => p.frames.filter(f => f.scanMs === undefined).map(f => [key, f]))
+    .sort((a, b) => b[1].timeMs - a[1].timeMs).slice(0, MAX_READ_PER_RUN)
+  let read = 0
+  const one = async () => {
+    for (let job = todo.shift(); job; job = todo.shift()) {
+      const [key, f] = job
+      try {
+        f.scanMs = plausibleScan(await printedTimeMs(new Uint8Array(readFileSync(await fullPicture(f))), key, nowMs), f.timeMs)
+        if (f.scanMs !== null) read++
+      } catch (e) {
+        problems.push(`scan time ${f.asset}: ${e.message.split('\n')[0]}`)
+      }
+    }
+  }
+  await Promise.all([one(), one(), one(), one()])
+  return read
 }
 
 async function collect(index, nowMs) {
@@ -246,8 +278,10 @@ if (process.argv[1]?.endsWith('collect.mjs')) {
   const { quiet, fresh } = quietProducts(index, before, nowMs)
   if (Object.keys(quiet).length) index.quiet = quiet
   const small = await makeSmall(index, problems)
+  const read = await readScanTimes(index, problems, nowMs)
   for (const f of added) console.log('new', f.asset, f.bytes)
   console.log('small versions made', small.length, 'bytes', small.reduce((n, [, s]) => n + s.bytes, 0))
+  console.log('scan times read', read)
   for (const p of problems) console.log('problem', p)
   if (DRY) writeFileSync(`${OUT}/index.json`, JSON.stringify(index, null, 1))
   else publish(index, added, small, nowMs)

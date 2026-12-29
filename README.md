@@ -1,7 +1,7 @@
 # India satellite pictures
 
 Fresh weather satellite pictures of India, collected every 15 minutes and kept
-for a day, ready for a map or an animation. No key, no account, no server: one
+for a day (never fewer than the newest 60 of each kind), ready for a map or an animation. No key, no account, no server: one
 small index file and plain picture files.
 
 **Index:** `https://github.com/vaayun21/india-radar-satellite/releases/download/latest/index.json`
@@ -45,6 +45,7 @@ must therefore fetch through its own server; apps and scripts can fetch directly
 | `products.<key>.projection`, `box` | How to place the picture |
 | `frames[].timeMs` | Time of the frame, UTC milliseconds |
 | `frames[].timeIs` | `scan time`, or `publisher file time` |
+| `frames[].scanMs` | IMD pictures: start of the scan as printed on the picture, UTC milliseconds. `null` when the print is not clear, absent when it has not been read yet |
 | `frames[].url`, `bytes`, `sha256` | Where it is, and how to check it |
 | `frames[].small` | A small version (at most 1000 pixels, WebP) of the same picture, for playing a day as an animation. It has its own `url`, `bytes` and `sha256`, and covers exactly the same area. Absent when it could not be made yet |
 
@@ -52,7 +53,8 @@ must therefore fetch through its own server; apps and scripts can fetch directly
 
 For IMD pictures `timeMs` is the publisher's **file time**. It was 35 to 85 minutes
 later than the start of the scan when measured (December 2026). The true scan
-time is printed in the picture's header. Show that one to people. For the EUMETSAT pictures `timeMs` is the scan time.
+time is printed in the picture's header and given as `scanMs`. Show that one to people, and put
+pictures in order by it. IMD sometimes publishes one scan twice. For the EUMETSAT pictures `timeMs` is the scan time.
 
 ## What about radar?
 
@@ -88,7 +90,7 @@ This project is not connected with IMD or EUMETSAT.
 
 ## Licence
 
-The code is under the [MIT licence](LICENSE). The licence does not cover the pictures.
+The code is under the [MIT licence](LICENSE); `printed-time.mjs` also contains the parts named in [THIRD-PARTY.md](THIRD-PARTY.md). The licence does not cover the pictures.
 
 ## Not for safety decisions
 

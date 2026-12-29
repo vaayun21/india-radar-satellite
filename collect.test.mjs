@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { dayTag, isWholePicture, missingSlots, newestTime, quietProducts, smallAsset, framesToKeep } from './collect.mjs'
+import { dayTag, isWholePicture, missingSlots, newestTime, quietProducts, smallAsset, plausibleScan, framesToKeep } from './collect.mjs'
 
 test('a cut-off picture is refused', () => {
   const jpg = Buffer.alloc(2000); jpg[0] = 0xff; jpg[1] = 0xd8
@@ -58,4 +58,12 @@ test('at least 60 pictures stay, also when they are older than a day', () => {
   assert.equal(kept.length, 60)
   assert.equal(kept.at(-1).timeMs, now)
   assert.equal(framesToKeep(Array.from({ length: 200 }, (_, i) => ({ timeMs: now - i * 900_000 })), now).length, 96)
+})
+
+test('a printed time is used only when it can belong to the picture', () => {
+  const file = Date.UTC(2026, 11, 29, 20, 59)
+  assert.equal(plausibleScan(file - 74 * 60_000, file), file - 74 * 60_000)
+  assert.equal(plausibleScan(file + 1, file), null)
+  assert.equal(plausibleScan(file - 3 * 3_600_000, file), null)
+  assert.equal(plausibleScan(null, file), null)
 })
