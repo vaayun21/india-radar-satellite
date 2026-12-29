@@ -38,9 +38,11 @@ export const PRODUCTS = {
   rain: { title: 'Rain rate', kind: 'eumetsat', layer: 'msg_iodc:h63' },
 }
 
-/** The last 24 hours, and never fewer than the newest 60 pictures of a product. */
+/** The last 24 hours, and never fewer than the newest 60 pictures of a product. A scan published twice stays once. */
 export function framesToKeep(frames, nowMs) {
+  const seen = new Set()
   const newest = [...frames].sort((a, b) => b.timeMs - a.timeMs)
+    .filter(f => !(f.scanMs > 0) || (!seen.has(f.scanMs) && seen.add(f.scanMs)))
   return newest.filter((f, i) => i < KEEP_AT_LEAST || f.timeMs > nowMs - KEEP_MS).reverse()
 }
 

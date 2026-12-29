@@ -54,7 +54,7 @@ must therefore fetch through its own server; apps and scripts can fetch directly
 For IMD pictures `timeMs` is the publisher's **file time**. It was 35 to 85 minutes
 later than the start of the scan when measured (December 2026). The true scan
 time is printed in the picture's header and given as `scanMs`. Show that one to people, and put
-pictures in order by it. IMD sometimes publishes one scan twice. For the EUMETSAT pictures `timeMs` is the scan time.
+pictures in order by it. IMD sometimes publishes one scan twice; the older copy leaves the index. For the EUMETSAT pictures `timeMs` is the scan time.
 
 ## What about radar?
 

@@ -67,3 +67,9 @@ test('a printed time is used only when it can belong to the picture', () => {
   assert.equal(plausibleScan(file - 3 * 3_600_000, file), null)
   assert.equal(plausibleScan(null, file), null)
 })
+
+test('a scan that was published twice stays once, with its newer file', () => {
+  const now = Date.UTC(2026, 11, 30), f = (min, scan) => ({ timeMs: now - min * 60_000, ...(scan === undefined ? {} : { scanMs: scan }) })
+  const kept = framesToKeep([f(10, 5), f(20, 5), f(30, 4), f(40, null), f(50, null), f(60)], now)
+  assert.deepEqual(kept.map(x => (now - x.timeMs) / 60_000), [60, 50, 40, 30, 10])
+})
