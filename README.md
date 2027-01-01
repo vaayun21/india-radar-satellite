@@ -18,7 +18,7 @@ small index file and plain picture files.
 
 ## How to use it
 
-1. Read `index.json`. Do this at most every five minutes.
+1. Read `index.json`. Do this at most every five minutes. If it is not found, read `index-copy.json` beside it: one of the two is always there.
 2. Choose a product and take the frames you need. Oldest comes first.
 3. Download each frame from its `url`. A frame never changes, so keep it.
 4. Check `bytes` and `sha256` before you show it.

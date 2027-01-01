@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto'
 import { execFile, execFileSync } from 'node:child_process'
 import { promisify } from 'node:util'
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { printedTimeMs } from './printed-time.mjs'
 
 const HOUR = 3_600_000
@@ -238,6 +238,30 @@ async function collect(index, nowMs) {
 const gh = (...a) => execFileSync('gh', [...a, '-R', REPO], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
 const ghOk = (...a) => { try { gh(...a); return true } catch { return false } }
 
+/**
+ * Replacing a file deletes it first, and a reader who asks in between is told
+ * "not found", for up to a minute. So a whole copy always stays readable, and
+ * the main file is swapped by renaming, which takes a fraction of a second.
+ */
+function publishIndex() {
+  copyFileSync(`${OUT}/index.json`, `${OUT}/index-copy.json`)
+  copyFileSync(`${OUT}/index.json`, `${OUT}/index-next.json`)
+  gh('release', 'upload', 'latest', '--clobber', `${OUT}/index-copy.json`)
+  try {
+    gh('release', 'upload', 'latest', '--clobber', `${OUT}/index-next.json`)
+    const assets = JSON.parse(execFileSync('gh', ['api', `repos/${REPO}/releases/tags/latest`, '--jq', '.assets|map({id,name})'], { encoding: 'utf8' }))
+    const id = name => assets.find(a => a.name === name)?.id
+    const api = (...a) => execFileSync('gh', ['api', ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+    const next = id('index-next.json')
+    if (!next) throw new Error('the new index is not listed')
+    if (id('index.json')) api('-X', 'DELETE', `repos/${REPO}/releases/assets/${id('index.json')}`)
+    api('-X', 'PATCH', `repos/${REPO}/releases/assets/${next}`, '-f', 'name=index.json')
+  } catch (error) {
+    console.log('problem', 'index not swapped by renaming:', String(error.message).split('\n')[0])
+    gh('release', 'upload', 'latest', '--clobber', `${OUT}/index.json`)
+  }
+}
+
 /** Pictures first, index last, so the index never names a file that is not there. */
 function publish(index, added, small, nowMs) {
   const byTag = Map.groupBy(added, f => f.tag)
@@ -255,7 +279,7 @@ function publish(index, added, small, nowMs) {
   }
   writeFileSync(`${OUT}/index.json`, JSON.stringify(index))
   if (!ghOk('release', 'view', 'latest')) gh('release', 'create', 'latest', '--title', 'Index of the newest pictures', '--notes', 'index.json lists every picture of the last 24 hours.')
-  gh('release', 'upload', 'latest', '--clobber', `${OUT}/index.json`)
+  publishIndex()
   // A day is deleted only when the index names none of its pictures any more.
   const oldest = dayTag(Math.min(nowMs - KEEP_MS, ...Object.values(index.products).flatMap(p => p.frames.map(f => f.timeMs))))
   const tags = JSON.parse(gh('release', 'list', '--limit', '50', '--json', 'tagName')).map(r => r.tagName)
@@ -268,8 +292,10 @@ function readIndex() {
   // or the day already collected would be forgotten.
   const tags = JSON.parse(gh('release', 'list', '--limit', '50', '--json', 'tagName')).map(r => r.tagName)
   if (!tags.includes('latest')) return {}
-  gh('release', 'download', 'latest', '--pattern', 'index.json', '--dir', OUT, '--clobber')
-  return JSON.parse(readFileSync(`${OUT}/index.json`, 'utf8'))
+  // The copy stands in when a run stopped between deleting and replacing the main file.
+  const name = ghOk('release', 'download', 'latest', '--pattern', 'index.json', '--dir', OUT, '--clobber') ? 'index.json' : 'index-copy.json'
+  if (name !== 'index.json') gh('release', 'download', 'latest', '--pattern', name, '--dir', OUT, '--clobber')
+  return JSON.parse(readFileSync(`${OUT}/${name}`, 'utf8'))
 }
 
 if (process.argv[1]?.endsWith('collect.mjs')) {
